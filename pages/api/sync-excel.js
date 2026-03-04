@@ -278,10 +278,13 @@ async function upsertTicker(parsed) {
 
 // ── MAIN HANDLER ──────────────────────────────────────────────
 export default async function handler(req, res) {
-  if (req.method !== 'POST') return res.status(405).json({ error: 'Method not allowed' });
+  if (req.method !== 'POST' && req.method !== 'GET') {
+    return res.status(405).json({ error: 'Method not allowed' });
+  }
 
+  const isVercelCron = req.headers['x-vercel-cron'] === '1';
   const secret = req.headers['x-sync-secret'];
-  if (secret !== process.env.SYNC_SECRET) {
+  if (!isVercelCron && secret !== process.env.SYNC_SECRET) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 

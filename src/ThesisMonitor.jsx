@@ -12,12 +12,14 @@
 // ============================================================
 
 import { useState, useEffect, useRef } from "react";
-import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { createClient } from "@supabase/supabase-js";
 
-const SUPABASE_URL  = "https://YOUR_PROJECT.supabase.co";
-const SUPABASE_ANON = "YOUR_ANON_KEY";
+const SUPABASE_URL  = process.env.NEXT_PUBLIC_SUPABASE_URL || "";
+const SUPABASE_ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || "";
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_ANON);
+const supabase = SUPABASE_URL && SUPABASE_ANON
+  ? createClient(SUPABASE_URL, SUPABASE_ANON)
+  : null;
 
 // ── Helpers ───────────────────────────────────────────────────
 const clamp = (n, lo, hi) => Math.min(hi, Math.max(lo, n));
@@ -56,6 +58,7 @@ export default function ThesisMonitor() {
 
   // ── Bootstrap ──────────────────────────────────────────────
   useEffect(() => {
+    if (!supabase) return;
     loadAll();
     subscribeRealtime();
     return () => channelRef.current?.unsubscribe();
@@ -150,19 +153,19 @@ export default function ThesisMonitor() {
     const currentScore = scores[selectedPred.id]?.score ?? selectedPred.base_confidence;
 
     try {
-      const res = await fetch("https://api.anthropic.com/v1/messages", {
+      const res = await fetch("/api/inference", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model: "claude-sonnet-4-20250514",
-          max_tokens: 500,
-          system: INFERENCE_SYSTEM(selectedPred, currentScore),
-          messages: [{ role: "user", content: `SIGNAL:\n${newsInput}` }],
+          prediction: selectedPred,
+          currentScore,
+          signalText: newsInput,
         }),
       });
 
       const data = await res.json();
-      const text = data.content?.[0]?.text || "{}";
+      if (!res.ok) throw new Error(data.error || "Inference failed");
+      const text = data.text || "{}";
       const result = JSON.parse(text.replace(/```json|```/g, "").trim());
 
       if (result.relevance !== "none") {
