@@ -1,0 +1,12 @@
+{
+  "crons": [
+    {
+      "path": "/api/ingest",
+      "schedule": "0 8,20 * * *"
+    },
+    {
+      "path": "/api/sync-excel",
+      "schedule": "0 7 * * *"
+    }
+  ]
+}
