@@ -46,9 +46,9 @@ async function fetchExcelFromDrive(fileId) {
     url = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
     headers = { Authorization: `Bearer ${token}` };
   } catch (e) {
-    // Fallback: try public export URL (only works if file is publicly shared)
+    // Fallback: try public download URL (works for both native Sheets and uploaded .xlsx)
     console.warn('Service account auth failed, trying public URL:', e.message);
-    url = `https://docs.google.com/spreadsheets/d/${fileId}/export?format=xlsx`;
+    url = `https://drive.google.com/uc?export=download&id=${fileId}`;
   }
 
   const res = await fetch(url, { headers });
