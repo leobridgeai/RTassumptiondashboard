@@ -36,26 +36,57 @@ const SECTION_HEADERS = {
 
 // ── Fetch Excel file from Google Drive ───────────────────────
 async function fetchExcelFromDrive(fileId) {
-  // Use Google Drive export URL (works for files shared as "Anyone with link")
-  // For private files, use service account OAuth — see getServiceAccountToken()
-  let url;
-  let headers = {};
-
+  // Try service account first (private files)
   try {
     const token = await getServiceAccountToken();
-    url = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
-    headers = { Authorization: `Bearer ${token}` };
+    const url = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
+    const res = await fetch(url, { headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) {
+      const buffer = await res.arrayBuffer();
+      return Buffer.from(buffer);
+    }
+    console.warn('Service account fetch failed:', res.status);
   } catch (e) {
-    // Fallback: try public download URL (works for both native Sheets and uploaded .xlsx)
-    console.warn('Service account auth failed, trying public URL:', e.message);
-    url = `https://drive.google.com/uc?export=download&id=${fileId}`;
+    console.warn('Service account auth failed:', e.message);
   }
 
-  const res = await fetch(url, { headers });
-  if (!res.ok) throw new Error(`Drive fetch failed: ${res.status} ${res.statusText}`);
+  // Fallback: try multiple public URL patterns
+  const urls = [
+    // Pattern 1: direct download with confirmation bypass
+    `https://drive.google.com/uc?export=download&confirm=t&id=${fileId}`,
+    // Pattern 2: Google Sheets export (native sheets only)
+    `https://docs.google.com/spreadsheets/d/${fileId}/export?format=xlsx`,
+    // Pattern 3: alt download URL
+    `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`,
+  ];
 
-  const buffer = await res.arrayBuffer();
-  return Buffer.from(buffer);
+  for (const url of urls) {
+    try {
+      console.log('Trying:', url.split('?')[0]);
+      const res = await fetch(url, { redirect: 'follow' });
+      if (!res.ok) {
+        console.warn(`  → ${res.status} ${res.statusText}`);
+        continue;
+      }
+      const contentType = res.headers.get('content-type') || '';
+      // Skip if Google returned an HTML page instead of the file
+      if (contentType.includes('text/html')) {
+        console.warn('  → Got HTML page instead of file, trying next URL');
+        continue;
+      }
+      const buffer = await res.arrayBuffer();
+      if (buffer.byteLength < 100) {
+        console.warn(`  → Response too small (${buffer.byteLength} bytes), trying next URL`);
+        continue;
+      }
+      console.log(`  → Success! ${buffer.byteLength} bytes`);
+      return Buffer.from(buffer);
+    } catch (e) {
+      console.warn(`  → Error: ${e.message}`);
+    }
+  }
+
+  throw new Error('All Drive download methods failed. Ensure file is shared as "Anyone with the link can view".');
 }
 
 // ── Google Service Account token ─────────────────────────────
