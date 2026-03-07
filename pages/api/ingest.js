@@ -2,7 +2,7 @@
 // INGESTION WORKER — api/ingest.js
 //
 // Reads all active tickers from Supabase (populated by sync-excel),
-// fetches news + Grok signals per ticker, runs Claude inference
+// fetches news + Grok signals per ticker, runs Groq inference
 // against each prediction, persists results.
 //
 // Vercel cron: runs 8am + 8pm UTC daily
@@ -10,7 +10,7 @@
 //         GET /api/ingest?ticker=GRAB  (single ticker)
 //
 // Required env vars:
-//   ANTHROPIC_API_KEY
+//   GROQ_API_KEY
 //   NEWS_API_KEY
 //   XAI_API_KEY          (optional — activates Grok when set)
 //   SUPABASE_URL
@@ -19,20 +19,6 @@
 // ============================================================
 
 import { createClient } from '@supabase/supabase-js';
-import { readFileSync } from 'fs';
-import { join } from 'path';
-
-function getEnvKey(name) {
-  const fromEnv = (process.env[name] || '').trim();
-  if (fromEnv) return fromEnv;
-  try {
-    let raw = readFileSync(join(process.cwd(), '.env.local'), 'utf8');
-    if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
-    const match = raw.match(new RegExp(`^${name}=(.+)$`, 'm'));
-    if (match) return match[1].trim();
-  } catch {}
-  return '';
-}
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -149,7 +135,7 @@ async function filterNewSignals(signals, ticker) {
   return signals.filter(s => !seen.has(s.headline));
 }
 
-// ── Claude inference ──────────────────────────────────────────
+// ── Groq inference (Llama 3.3 70B, free tier) ────────────────
 async function evaluateSignal(signal, prediction, currentScore) {
   const system = `You are a precision investment thesis monitor.
 Evaluate whether this signal confirms or disconfirms this prediction.
@@ -161,33 +147,46 @@ CURRENT CONFIDENCE: ${currentScore}%
 Respond ONLY with valid JSON:
 {"relevance":"high|medium|low|none","direction":"confirms|disconfirms|neutral","confidence_delta":<-20 to 20>,"reasoning":"<2-3 sentences>","action_signal":"add|trim|watch|ignore"}`;
 
-  const apiKey = getEnvKey('ANTHROPIC_API_KEY');
+  const apiKey = (process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) {
-    return { error: 'ANTHROPIC_API_KEY is not set' };
+    return { error: 'GROQ_API_KEY is not set' };
   }
 
-  try {
-    const res = await fetch('https://api.anthropic.com/v1/messages', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-      },
-      body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
-        max_tokens: 400,
-        system,
-        messages: [{ role: 'user', content: `SIGNAL:\n${signal.raw_text}` }],
-      }),
-    });
-    const data = await res.json();
-    const text = data.content?.[0]?.text || '{}';
-    return JSON.parse(text.replace(/```json|```/g, '').trim());
-  } catch (e) {
-    console.error('Claude error:', e.message);
-    return null;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+          model: 'llama-3.3-70b-versatile',
+          temperature: 0.1,
+          max_tokens: 400,
+          response_format: { type: 'json_object' },
+          messages: [
+            { role: 'system', content: system },
+            { role: 'user', content: `SIGNAL:\n${signal.raw_text}` },
+          ],
+        }),
+      });
+
+      if (res.status === 429) {
+        console.warn(`Groq rate limited, retrying in ${5 * (attempt + 1)}s...`);
+        await new Promise(r => setTimeout(r, 5000 * (attempt + 1)));
+        continue;
+      }
+
+      const data = await res.json();
+      const text = data.choices?.[0]?.message?.content || '{}';
+      return JSON.parse(text.replace(/```json|```/g, '').trim());
+    } catch (e) {
+      console.error('Groq error:', e.message);
+      return null;
+    }
   }
+  return null;
 }
 
 // ── Persist evaluation ────────────────────────────────────────
@@ -268,7 +267,7 @@ async function processTicker(ticker) {
         ));
         evaluated++;
       }
-      await new Promise(r => setTimeout(r, 200));
+      await new Promise(r => setTimeout(r, 2100));
     }
   }
 

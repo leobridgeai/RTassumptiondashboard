@@ -85,7 +85,42 @@ create index if not exists signals_ticker_idx on signals(ticker);
 create index if not exists signals_evaluated_at_idx on signals(evaluated_at desc);
 create index if not exists confidence_scores_ticker_idx on confidence_scores(ticker);
 
+-- 7. RESOLUTIONS — prediction outcome tracking (HIT / MISS / PARTIAL)
+create table if not exists resolutions (
+  id              uuid primary key default gen_random_uuid(),
+  prediction_id   uuid references predictions(id) on delete cascade unique,
+  ticker          text not null,
+  outcome         text not null check (outcome in ('hit','miss','partial')),
+  actual_result   text,
+  notes           text,
+  resolved_by     text default 'manual',
+  quarter         text,
+  final_confidence integer,
+  resolved_at     timestamptz default now(),
+  created_at      timestamptz default now()
+);
+create index if not exists resolutions_ticker_idx on resolutions(ticker);
+
+-- 8. CATALYSTS — key dates per ticker (earnings, conferences, launches)
+create table if not exists catalysts (
+  id              uuid primary key default gen_random_uuid(),
+  ticker          text references tickers(id) on delete cascade,
+  label           text not null,
+  catalyst_date   date not null,
+  catalyst_type   text not null check (catalyst_type in (
+    'earnings','analyst_day','conference','product_launch','regulatory','other'
+  )),
+  description     text,
+  source          text default 'manual',
+  created_at      timestamptz default now(),
+  unique(ticker, label, catalyst_date)
+);
+create index if not exists catalysts_ticker_idx on catalysts(ticker);
+create index if not exists catalysts_date_idx on catalysts(catalyst_date);
+
 -- Enable Realtime
 alter publication supabase_realtime add table signals;
 alter publication supabase_realtime add table confidence_scores;
 alter publication supabase_realtime add table tickers;
+alter publication supabase_realtime add table resolutions;
+alter publication supabase_realtime add table catalysts;

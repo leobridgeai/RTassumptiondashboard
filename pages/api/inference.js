@@ -1,32 +1,13 @@
 // ============================================================
 // INFERENCE PROXY — pages/api/inference.js
 //
-// Backend proxy for Anthropic API calls.
-// Keeps ANTHROPIC_API_KEY server-side (never exposed to browser).
+// Backend proxy for Groq API calls (Llama 3.3 70B, free tier).
+// Keeps GROQ_API_KEY server-side (never exposed to browser).
 //
 // POST /api/inference
 // Body: { prediction, currentScore, signalText }
-// Returns: { text } — raw Claude response text
+// Returns: { text } — raw LLM response text
 // ============================================================
-
-import { readFileSync } from 'fs';
-import { join } from 'path';
-
-// Fallback: manually parse .env.local if Next.js didn't load it
-// (handles Windows BOM / encoding issues)
-function getAnthropicKey() {
-  const fromEnv = (process.env.ANTHROPIC_API_KEY || '').trim();
-  if (fromEnv) return fromEnv;
-
-  try {
-    let raw = readFileSync(join(process.cwd(), '.env.local'), 'utf8');
-    // Strip BOM
-    if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
-    const match = raw.match(/^ANTHROPIC_API_KEY=(.+)$/m);
-    if (match) return match[1].trim();
-  } catch {}
-  return '';
-}
 
 const INFERENCE_SYSTEM = (pred, score) =>
 `You are a precision investment thesis monitor.
@@ -49,47 +30,38 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing prediction or signalText' });
   }
 
-  const apiKey = getAnthropicKey();
+  const apiKey = (process.env.GROQ_API_KEY || '').trim();
   if (!apiKey) {
-    // Diagnostics to help debug
-    const cwd = process.cwd();
-    const filePath = join(cwd, '.env.local');
-    let diag = { cwd, fileExists: false, keys: [], processEnvKeys: [] };
-    try {
-      let raw = readFileSync(filePath, 'utf8');
-      diag.fileExists = true;
-      if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
-      raw = raw.replace(/\0/g, '');
-      diag.keys = raw.split(/\r?\n/).filter(l => l.includes('=')).map(l => l.split('=')[0].trim());
-    } catch (e) { diag.readError = e.message; }
-    diag.processEnvKeys = Object.keys(process.env).filter(k => k.includes('SUPABASE') || k.includes('ANTHROPIC') || k.includes('NEWS'));
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set', diagnostics: diag });
+    return res.status(500).json({ error: 'GROQ_API_KEY is not set. Get a free key at console.groq.com and add it to .env.local, then restart the dev server.' });
   }
 
   try {
-    const anthropicRes = await fetch('https://api.anthropic.com/v1/messages', {
+    const groqRes = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
+        'Authorization': `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: 'claude-sonnet-4-20250514',
+        model: 'llama-3.3-70b-versatile',
+        temperature: 0.1,
         max_tokens: 500,
-        system: INFERENCE_SYSTEM(prediction, currentScore),
-        messages: [{ role: 'user', content: `SIGNAL:\n${signalText}` }],
+        response_format: { type: 'json_object' },
+        messages: [
+          { role: 'system', content: INFERENCE_SYSTEM(prediction, currentScore) },
+          { role: 'user', content: `SIGNAL:\n${signalText}` },
+        ],
       }),
     });
 
-    const data = await anthropicRes.json();
-    if (!anthropicRes.ok) {
-      return res.status(anthropicRes.status).json({
-        error: data.error?.message || 'Anthropic API error',
+    const data = await groqRes.json();
+    if (!groqRes.ok) {
+      return res.status(groqRes.status).json({
+        error: data.error?.message || 'Groq API error',
       });
     }
 
-    const text = data.content?.[0]?.text || '{}';
+    const text = data.choices?.[0]?.message?.content || '{}';
     return res.status(200).json({ text });
   } catch (e) {
     return res.status(500).json({ error: e.message });

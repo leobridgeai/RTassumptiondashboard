@@ -268,6 +268,31 @@ async function upsertTicker(parsed) {
 
   if (tickerErr) throw new Error(`Ticker upsert failed (${ticker}): ${tickerErr.message}`);
 
+  // Auto-create catalyst entries from report_date and next_catalyst
+  if (tickerData.report_date) {
+    const parsed = new Date(tickerData.report_date);
+    if (!isNaN(parsed)) {
+      await supabase.from('catalysts').upsert({
+        ticker, label: `${tickerData.quarter || ''} Earnings`.trim(),
+        catalyst_date: parsed.toISOString().split('T')[0],
+        catalyst_type: 'earnings', source: 'excel_sync',
+      }, { onConflict: 'ticker,label,catalyst_date' }).then(() => {});
+    }
+  }
+  if (tickerData.next_catalyst) {
+    const dateMatch = tickerData.next_catalyst.match(/~?\s*(\w+ \d{1,2},?\s*\d{4}|\w+ \d{4})/);
+    if (dateMatch) {
+      const parsed = new Date(dateMatch[1]);
+      if (!isNaN(parsed)) {
+        await supabase.from('catalysts').upsert({
+          ticker, label: tickerData.next_catalyst.replace(/\s*\(.*\)/, '').trim(),
+          catalyst_date: parsed.toISOString().split('T')[0],
+          catalyst_type: 'earnings', source: 'excel_sync',
+        }, { onConflict: 'ticker,label,catalyst_date' }).then(() => {});
+      }
+    }
+  }
+
   // Upsert predictions
   for (const pred of predictions) {
     const { data: existing } = await supabase
