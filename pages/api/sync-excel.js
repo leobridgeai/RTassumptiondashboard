@@ -52,41 +52,54 @@ async function fetchExcelFromDrive(fileId) {
 
   // Fallback: try multiple public URL patterns
   const urls = [
-    // Pattern 1: direct download with confirmation bypass
-    `https://drive.google.com/uc?export=download&confirm=t&id=${fileId}`,
-    // Pattern 2: Google Sheets export (native sheets only)
     `https://docs.google.com/spreadsheets/d/${fileId}/export?format=xlsx`,
-    // Pattern 3: alt download URL
+    `https://drive.google.com/uc?export=download&confirm=t&id=${fileId}`,
     `https://drive.usercontent.google.com/download?id=${fileId}&export=download&confirm=t`,
   ];
 
+  const errors = [];
   for (const url of urls) {
     try {
-      console.log('Trying:', url.split('?')[0]);
+      console.log('Trying:', url);
       const res = await fetch(url, { redirect: 'follow' });
+      const ct = res.headers.get('content-type') || '';
+      console.log(`  Status: ${res.status}, Content-Type: ${ct}, Final URL: ${res.url}`);
+
       if (!res.ok) {
-        console.warn(`  → ${res.status} ${res.statusText}`);
+        const body = await res.text();
+        console.warn(`  FAILED: ${body.slice(0, 300)}`);
+        errors.push(`${res.status} from ${new URL(url).hostname}`);
         continue;
       }
-      const contentType = res.headers.get('content-type') || '';
-      // Skip if Google returned an HTML page instead of the file
-      if (contentType.includes('text/html')) {
-        console.warn('  → Got HTML page instead of file, trying next URL');
-        continue;
-      }
+
       const buffer = await res.arrayBuffer();
-      if (buffer.byteLength < 100) {
-        console.warn(`  → Response too small (${buffer.byteLength} bytes), trying next URL`);
+      console.log(`  Got ${buffer.byteLength} bytes`);
+
+      // Check magic bytes: PK = ZIP/XLSX
+      const magic = new Uint8Array(buffer.slice(0, 4));
+      const isZip = magic[0] === 0x50 && magic[1] === 0x4B;
+      const startsWithHTML = new TextDecoder().decode(buffer.slice(0, 20)).trim().toLowerCase().startsWith('<!doctype');
+
+      if (startsWithHTML) {
+        console.warn('  SKIP: response is HTML, not XLSX');
+        errors.push(`HTML page from ${new URL(url).hostname}`);
         continue;
       }
-      console.log(`  → Success! ${buffer.byteLength} bytes`);
-      return Buffer.from(buffer);
+
+      if (isZip || buffer.byteLength > 500) {
+        console.log(`  SUCCESS: valid file (${buffer.byteLength} bytes, zip=${isZip})`);
+        return Buffer.from(buffer);
+      }
+
+      console.warn(`  SKIP: too small (${buffer.byteLength}b) and not ZIP`);
+      errors.push(`tiny response from ${new URL(url).hostname}`);
     } catch (e) {
-      console.warn(`  → Error: ${e.message}`);
+      console.warn(`  ERROR: ${e.message}`);
+      errors.push(e.message);
     }
   }
 
-  throw new Error('All Drive download methods failed. Ensure file is shared as "Anyone with the link can view".');
+  throw new Error(`All Drive download methods failed: ${errors.join(' | ')}`);
 }
 
 // ── Google Service Account token ─────────────────────────────
