@@ -19,6 +19,20 @@
 // ============================================================
 
 import { createClient } from '@supabase/supabase-js';
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+function getEnvKey(name) {
+  const fromEnv = (process.env[name] || '').trim();
+  if (fromEnv) return fromEnv;
+  try {
+    let raw = readFileSync(join(process.cwd(), '.env.local'), 'utf8');
+    if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
+    const match = raw.match(new RegExp(`^${name}=(.+)$`, 'm'));
+    if (match) return match[1].trim();
+  } catch {}
+  return '';
+}
 
 const supabase = createClient(
   process.env.SUPABASE_URL,
@@ -147,7 +161,7 @@ CURRENT CONFIDENCE: ${currentScore}%
 Respond ONLY with valid JSON:
 {"relevance":"high|medium|low|none","direction":"confirms|disconfirms|neutral","confidence_delta":<-20 to 20>,"reasoning":"<2-3 sentences>","action_signal":"add|trim|watch|ignore"}`;
 
-  const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+  const apiKey = getEnvKey('ANTHROPIC_API_KEY');
   if (!apiKey) {
     return { error: 'ANTHROPIC_API_KEY is not set' };
   }

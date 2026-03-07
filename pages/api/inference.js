@@ -9,6 +9,25 @@
 // Returns: { text } — raw Claude response text
 // ============================================================
 
+import { readFileSync } from 'fs';
+import { join } from 'path';
+
+// Fallback: manually parse .env.local if Next.js didn't load it
+// (handles Windows BOM / encoding issues)
+function getAnthropicKey() {
+  const fromEnv = (process.env.ANTHROPIC_API_KEY || '').trim();
+  if (fromEnv) return fromEnv;
+
+  try {
+    let raw = readFileSync(join(process.cwd(), '.env.local'), 'utf8');
+    // Strip BOM
+    if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
+    const match = raw.match(/^ANTHROPIC_API_KEY=(.+)$/m);
+    if (match) return match[1].trim();
+  } catch {}
+  return '';
+}
+
 const INFERENCE_SYSTEM = (pred, score) =>
 `You are a precision investment thesis monitor.
 Evaluate whether this signal confirms or disconfirms this prediction.
@@ -30,9 +49,9 @@ export default async function handler(req, res) {
     return res.status(400).json({ error: 'Missing prediction or signalText' });
   }
 
-  const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+  const apiKey = getAnthropicKey();
   if (!apiKey) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set. Restart the dev server after adding it to .env.local.' });
+    return res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set. Check .env.local encoding (save as UTF-8) and restart the dev server.' });
   }
 
   try {
