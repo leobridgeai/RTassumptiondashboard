@@ -54,6 +54,7 @@ export default function ThesisMonitor() {
   const [view,        setView]        = useState("predictions"); // predictions | feed | log
   const [connected,   setConnected]   = useState(false);
   const [syncLog,     setSyncLog]     = useState([]);
+  const [syncStatus,  setSyncStatus]  = useState(null); // null | "syncing" | "success" | string (error)
   const channelRef = useRef(null);
 
   // ── Bootstrap ──────────────────────────────────────────────
@@ -199,10 +200,18 @@ export default function ThesisMonitor() {
 
   // ── Trigger Excel sync ─────────────────────────────────────
   async function triggerSync() {
-    await fetch("/api/sync-excel", {
-      method: "POST",
-      headers: { "x-sync-secret": "" }, // set SYNC_SECRET in env
-    });
+    setSyncStatus("syncing");
+    try {
+      const res = await fetch("/api/sync-excel", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Sync failed");
+      setSyncStatus("success");
+      await loadAll();
+      setTimeout(() => setSyncStatus(null), 4000);
+    } catch (e) {
+      setSyncStatus(e.message);
+      setTimeout(() => setSyncStatus(null), 8000);
+    }
   }
 
   // ── Derived data ───────────────────────────────────────────
@@ -263,9 +272,17 @@ export default function ThesisMonitor() {
               </div>
             </div>
           )}
-          <button onClick={triggerSync} style={{ ...S.btn(false), fontSize: "9px", padding: "6px 12px" }}>
-            ↻ SYNC EXCEL
-          </button>
+          <div style={{ display: "flex", alignItems: "center", gap: "8px" }}>
+            {syncStatus && syncStatus !== "syncing" && syncStatus !== "success" && (
+              <span style={{ fontSize: "9px", color: "#f87171", maxWidth: "200px", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{syncStatus}</span>
+            )}
+            {syncStatus === "success" && (
+              <span style={{ fontSize: "9px", color: "#4ade80" }}>Synced!</span>
+            )}
+            <button onClick={triggerSync} disabled={syncStatus === "syncing"} style={{ ...S.btn(syncStatus === "syncing"), fontSize: "9px", padding: "6px 12px" }}>
+              {syncStatus === "syncing" ? "SYNCING..." : "↻ SYNC EXCEL"}
+            </button>
+          </div>
         </div>
       </div>
 

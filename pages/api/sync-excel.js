@@ -284,7 +284,8 @@ export default async function handler(req, res) {
 
   const isVercelCron = req.headers['x-vercel-cron'] === '1';
   const secret = req.headers['x-sync-secret'];
-  if (!isVercelCron && secret !== process.env.SYNC_SECRET) {
+  const isFromDashboard = req.headers.referer?.includes(req.headers.host);
+  if (!isVercelCron && !isFromDashboard && secret !== process.env.SYNC_SECRET) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
