@@ -147,7 +147,8 @@ CURRENT CONFIDENCE: ${currentScore}%
 Respond ONLY with valid JSON:
 {"relevance":"high|medium|low|none","direction":"confirms|disconfirms|neutral","confidence_delta":<-20 to 20>,"reasoning":"<2-3 sentences>","action_signal":"add|trim|watch|ignore"}`;
 
-  if (!process.env.ANTHROPIC_API_KEY) {
+  const apiKey = (process.env.ANTHROPIC_API_KEY || '').trim();
+  if (!apiKey) {
     return { error: 'ANTHROPIC_API_KEY is not set' };
   }
 
@@ -156,7 +157,7 @@ Respond ONLY with valid JSON:
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'x-api-key': process.env.ANTHROPIC_API_KEY,
+        'x-api-key': apiKey,
         'anthropic-version': '2023-06-01',
       },
       body: JSON.stringify({
