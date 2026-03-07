@@ -51,7 +51,19 @@ export default async function handler(req, res) {
 
   const apiKey = getAnthropicKey();
   if (!apiKey) {
-    return res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set. Check .env.local encoding (save as UTF-8) and restart the dev server.' });
+    // Diagnostics to help debug
+    const cwd = process.cwd();
+    const filePath = join(cwd, '.env.local');
+    let diag = { cwd, fileExists: false, keys: [], processEnvKeys: [] };
+    try {
+      let raw = readFileSync(filePath, 'utf8');
+      diag.fileExists = true;
+      if (raw.charCodeAt(0) === 0xFEFF) raw = raw.slice(1);
+      raw = raw.replace(/\0/g, '');
+      diag.keys = raw.split(/\r?\n/).filter(l => l.includes('=')).map(l => l.split('=')[0].trim());
+    } catch (e) { diag.readError = e.message; }
+    diag.processEnvKeys = Object.keys(process.env).filter(k => k.includes('SUPABASE') || k.includes('ANTHROPIC') || k.includes('NEWS'));
+    return res.status(500).json({ error: 'ANTHROPIC_API_KEY is not set', diagnostics: diag });
   }
 
   try {
