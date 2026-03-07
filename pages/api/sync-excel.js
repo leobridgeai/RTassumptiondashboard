@@ -333,8 +333,14 @@ export default async function handler(req, res) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
 
-  const fileId = process.env.GOOGLE_DRIVE_FILE_ID;
+  let fileId = (process.env.GOOGLE_DRIVE_FILE_ID || '').trim();
+  // Auto-extract file ID if user pasted a full Google Drive/Sheets URL
+  const urlMatch = fileId.match(/\/d\/([a-zA-Z0-9_-]+)/);
+  if (urlMatch) fileId = urlMatch[1];
+  // Strip query params if present
+  fileId = fileId.split('?')[0].split('#')[0];
   if (!fileId) return res.status(500).json({ error: 'GOOGLE_DRIVE_FILE_ID not set' });
+  console.log('Using file ID:', fileId);
 
   const syncStart = Date.now();
   let tickersFound = 0;
